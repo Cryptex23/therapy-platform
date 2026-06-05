@@ -241,17 +241,19 @@ export default function BigFiveTest({ tool, user, profile }: any) {
               ← Back
             </button>
           )}
-          {page < totalPages - 1 ? (
-            <button onClick={() => setPage(p => p + 1)} disabled={!allAnswered}
-              className="flex-1 bg-purple-600 text-white py-3 rounded-lg font-medium hover:bg-purple-700 transition disabled:opacity-50">
-              Next →
-            </button>
-          ) : (
-            <button onClick={calculateResults} disabled={Object.keys(answers).length < questions.length}
-              className="flex-1 bg-purple-600 text-white py-3 rounded-lg font-medium hover:bg-purple-700 transition disabled:opacity-50">
-              See my results
-            </button>
-          )}
+{page < totalPages - 1 ? (
+  <button onClick={() => setPage(p => p + 1)} disabled={!allAnswered}
+    style={{ backgroundColor: '#9333ea', color: 'white' }}
+    className="flex-1 py-3 rounded-lg font-medium transition disabled:opacity-50">
+    Next →
+  </button>
+) : (
+  <button onClick={calculateResults} disabled={Object.keys(answers).length < questions.length}
+    style={{ backgroundColor: '#9333ea', color: 'white' }}
+    className="flex-1 py-3 rounded-lg font-medium transition disabled:opacity-50">
+    See my results
+  </button>
+)}
         </div>
       </div>
     </main>

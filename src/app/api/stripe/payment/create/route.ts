@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { stripe, calculatePlatformFee, PLATFORM_FEE_PENCE } from '@/lib/stripe'
+import { getStripe, calculatePlatformFee, PLATFORM_FEE_PENCE } from '@/lib/stripe'
 
 export async function POST(request: NextRequest) {
+    const stripe = getStripe()
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

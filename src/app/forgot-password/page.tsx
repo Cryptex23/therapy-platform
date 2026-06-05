@@ -58,7 +58,7 @@ export default function ForgotPasswordPage() {
       </main>
     )
   }
-
+console.log('Supabase URL:', process.env.NEXT_PUBLIC_SUPABASE_URL)
   return (
     <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-sm">

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { stripe, recordPlatformFee } from '@/lib/stripe'
+import { getStripe, recordPlatformFee } from '@/lib/stripe'
 import { createClient } from '@/lib/supabase/server'
 
 export async function POST(request: NextRequest) {
+    const stripe = getStripe()
   const body = await request.text()
   const signature = request.headers.get('stripe-signature')!
 
