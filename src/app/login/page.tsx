@@ -11,27 +11,28 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    setError('')
-    const supabase = createClient()
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
+const handleLogin = async (e: React.FormEvent) => {
+  e.preventDefault()
+  setLoading(true)
+  setError('')
+  const supabase = createClient()
+  const { error } = await supabase.auth.signInWithPassword({ email, password })
 
-    if (error) {
-      if (error.message.includes('Invalid login') || error.message.includes('invalid_grant') || error.message.includes('Invalid API')) {
-        setError('Incorrect email or password. Please try again.')
-      } else if (error.message.includes('Email not confirmed')) {
-        setError('Please confirm your email address before logging in. Check your inbox.')
-      } else {
-        setError('Login failed. Please try again.')
-      }
-    }    
-    
-
-    router.push('/dashboard')
-    router.refresh()
+  if (error) {
+    if (error.message.includes('Invalid login') || error.message.includes('invalid_grant') || error.message.includes('Invalid API')) {
+      setError('Incorrect email or password. Please try again.')
+    } else if (error.message.includes('Email not confirmed')) {
+      setError('Please confirm your email address before logging in. Check your inbox.')
+    } else {
+      setError('Login failed. Please try again.')
+    }
+    setLoading(false)
+    return
   }
+
+  router.push('/dashboard')
+  router.refresh()
+}
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-teal-50 to-blue-50 flex items-center justify-center px-4">

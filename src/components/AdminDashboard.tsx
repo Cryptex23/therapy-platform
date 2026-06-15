@@ -173,6 +173,35 @@ export default function AdminDashboard({ therapists, isAlsoTherapist }: { therap
           ))}
         </div>
 
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8">
+          {[
+            //{ label: '🎵 Mindfulness', href: '/admin/mindfulness' },
+            { label: '⚙️ Settings', href: '/admin/settings' },
+            { label: '🧰 Tools', href: '/admin/tools' },
+            { label: '👥 Therapists', href: '/admin/therapists' },
+          ].map(link => (
+            <a key={link.href} href={link.href}
+              className="bg-white rounded-xl p-4 shadow-sm text-sm font-medium text-teal-600 hover:bg-teal-50 transition text-center">
+              {link.label}
+            </a>
+          ))}
+        </div>
+
+        {/* Content management quick links */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-10">
+          {[
+            { label: '🎵 Mindfulness', href: '/admin/mindfulness' },
+            { label: '🎬 Videos', href: '/admin/videos' },
+            { label: '📖 Articles', href: '/admin/articles' },
+            { label: '⚙️ Platform settings', href: '/admin/settings' },
+          ].map(link => (
+            <a key={link.href} href={link.href}
+              className="bg-white rounded-xl px-4 py-3 shadow-sm text-sm font-medium text-teal-600 hover:bg-teal-50 transition text-center">
+              {link.label}
+            </a>
+          ))}
+        </div>
+
         {pending.length > 0 && <Section title="Pending review" items={pending} />}
         {approved.length > 0 && <Section title="Approved" items={approved} />}
         {rejected.length > 0 && <Section title="Rejected" items={rejected} />}

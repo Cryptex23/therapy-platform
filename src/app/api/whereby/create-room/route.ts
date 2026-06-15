@@ -9,6 +9,9 @@ export async function POST(request: NextRequest) {
 
     const { sessionId, scheduledAt, durationMinutes } = await request.json()
 
+    console.log('WHEREBY KEY LENGTH:', process.env.WHEREBY_API_KEY?.length || 0)
+    console.log('WHEREBY KEY START:', process.env.WHEREBY_API_KEY?.substring(0, 20))
+
     console.log('Whereby key present:', !!process.env.WHEREBY_API_KEY)
     console.log('Creating room for session:', sessionId)
 

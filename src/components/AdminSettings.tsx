@@ -34,6 +34,12 @@ export default function AdminSettings({
   const [storeShared, setStoreShared] = useState(
     getVal('store_shared_notes') === true || getVal('store_shared_notes') === 'true'
   )
+  const [aiNotesEnabled, setAiNotesEnabled] = useState(
+    getVal('ai_notes_enabled') === true || getVal('ai_notes_enabled') === 'true'
+  )
+  const [aiNotesStorageEnabled, setAiNotesStorageEnabled] = useState(
+    getVal('ai_notes_storage_enabled') === true || getVal('ai_notes_storage_enabled') === 'true'
+  )
   const [toolsEnabled, setToolsEnabled] = useState<Record<string, boolean>>(
     getVal('tools_enabled') || {}
   )
@@ -71,6 +77,8 @@ export default function AdminSettings({
       saveSetting('store_assessment_scores', storeScores),
       saveSetting('store_session_notes', storeNotes),
       saveSetting('store_shared_notes', storeShared),
+      saveSetting('ai_notes_enabled', aiNotesEnabled),
+      saveSetting('ai_notes_storage_enabled', aiNotesStorageEnabled),
       saveSetting('tools_enabled', toolsEnabled),
     ])
     setSaved(true)
@@ -88,6 +96,104 @@ export default function AdminSettings({
         <p className="text-gray-500 mb-8">
           Control data storage, compliance settings, and tool availability.
         </p>
+
+        {/* AI Notes settings */}
+        <div className="bg-white rounded-xl p-6 shadow-sm mb-6">
+          <h3 className="font-semibold text-gray-800 mb-1">AI session notes</h3>
+          <p className="text-xs text-gray-500 mb-5">
+            Control whether therapists can use AI to generate structured session notes,
+            and whether those notes can be stored on the platform.
+            Both therapist and client must consent before any AI notes are generated.
+          </p>
+
+          <div className="space-y-4">
+            {/* AI notes master toggle */}
+            <div className={`p-4 rounded-xl border ${
+              aiNotesEnabled ? 'bg-teal-50 border-teal-200' : 'bg-gray-50 border-gray-200'
+            }`}>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex-1">
+                  <p className="font-medium text-gray-800">Enable AI note generation</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Allows therapists to generate structured notes (SOAP, DAP, etc.) from their rough session notes using AI.
+                    Requires dual consent from both therapist and client.
+                  </p>
+                  <p className={`text-xs mt-1 font-medium ${aiNotesEnabled ? 'text-teal-600' : 'text-gray-400'}`}>
+                    {aiNotesEnabled ? '✓ AI note generation is available' : '○ AI note generation is disabled'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleToggle('ai_notes_enabled', aiNotesEnabled, setAiNotesEnabled)}
+                  className={`shrink-0 w-12 h-6 rounded-full transition-colors relative ${
+                    aiNotesEnabled ? 'bg-teal-500' : 'bg-gray-300'
+                  }`}>
+                  <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                    aiNotesEnabled ? 'translate-x-6' : 'translate-x-0.5'
+                  }`} />
+                </button>
+              </div>
+            </div>
+
+            {/* AI notes storage toggle — only shown if AI notes enabled */}
+            {aiNotesEnabled && (
+              <div className={`p-4 rounded-xl border ${
+                aiNotesStorageEnabled ? 'bg-amber-50 border-amber-200' : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex-1">
+                    <p className="font-medium text-gray-800">Allow storage of AI notes</p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      When ON: therapists can save AI-generated notes to the platform database.
+                      When OFF: notes are shown once for copying/downloading only — nothing is stored on the platform.
+                      The therapist takes responsibility for any local storage.
+                    </p>
+                    <p className={`text-xs mt-1 font-medium ${aiNotesStorageEnabled ? 'text-amber-600' : 'text-green-600'}`}>
+                      {aiNotesStorageEnabled
+                        ? '⚠ High — AI notes stored on platform, special category data under GDPR'
+                        : '✓ Notes shown in browser only — therapist responsible for local storage'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleToggle('ai_notes_storage_enabled', aiNotesStorageEnabled, setAiNotesStorageEnabled)}
+                    className={`shrink-0 w-12 h-6 rounded-full transition-colors relative ${
+                      aiNotesStorageEnabled ? 'bg-amber-500' : 'bg-gray-300'
+                    }`}>
+                    <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                      aiNotesStorageEnabled ? 'translate-x-6' : 'translate-x-0.5'
+                    }`} />
+                  </button>
+                </div>
+
+                {/* Scenario description */}
+                <div className={`mt-3 rounded-lg p-3 text-xs ${
+                  aiNotesStorageEnabled ? 'bg-amber-100 text-amber-700' : 'bg-green-50 text-green-700'
+                }`}>
+                  {aiNotesStorageEnabled ? (
+                    <>
+                      <p className="font-medium mb-1">Current scenario: AI notes + platform storage</p>
+                      <p>Both parties consent → AI generates note → note saved to platform database → visible in therapist notes section.</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-medium mb-1">Current scenario: AI notes, no platform storage</p>
+                      <p>Both parties consent → AI generates note → shown once with copy/download button → data disappears when page closes. Therapist can save locally (Word, email, etc).</p>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-3">
+            <p className="text-xs text-blue-700">
+              <strong>Consent model:</strong> AI notes require a dual handshake — both the therapist and client
+              must actively consent. Consent is best confirmed face-to-face during the video session.
+              Either party can withdraw consent at any time, which immediately stops AI note generation for that pair.
+            </p>
+          </div>
+        </div>
 
         {/* Data storage settings */}
         <div className="bg-white rounded-xl p-6 shadow-sm mb-6">
@@ -137,6 +243,7 @@ export default function AdminSettings({
                     </p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => handleToggle(key, value, setter)}
                     className={`shrink-0 w-12 h-6 rounded-full transition-colors relative ${
                       value ? 'bg-amber-500' : 'bg-gray-300'
@@ -192,6 +299,7 @@ export default function AdminSettings({
                           </div>
                         </div>
                         <button
+                          type="button"
                           onClick={() => handleToolToggle(tool.slug, enabled)}
                           className={`w-12 h-6 rounded-full transition-colors relative ${
                             enabled ? 'bg-teal-500' : 'bg-gray-300'
@@ -209,7 +317,10 @@ export default function AdminSettings({
           })}
         </div>
 
-        <button onClick={handleSaveAll} disabled={saving}
+        <button
+          type="button"
+          onClick={handleSaveAll}
+          disabled={saving}
           className="w-full bg-teal-600 text-white py-3 rounded-xl font-medium hover:bg-teal-700 transition disabled:opacity-50">
           {saving ? 'Saving...' : saved ? '✓ All settings saved!' : 'Save all settings'}
         </button>

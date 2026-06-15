@@ -1,3 +1,4 @@
+import ClientToolAccess from '@/components/ClientToolAccess'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import TherapistClientView from '@/components/TherapistClientView'
@@ -16,13 +17,14 @@ export default async function TherapistClientViewPage({
     .from('profiles').select('role').eq('id', user.id).single()
   if (profile?.role !== 'therapist') redirect('/dashboard')
 
+  // Get client profile — no session check, just verify they exist
   const { data: client } = await supabase
     .from('profiles').select('*').eq('id', id).single()
 
   if (!client) redirect('/therapist/sessions')
 
   const { data: intake } = await supabase
-    .from('intake_forms').select('*').eq('client_id', id).single()
+    .from('intake_forms').select('*').eq('client_id', id).maybeSingle()
 
   const { data: sessions } = await supabase
     .from('sessions')

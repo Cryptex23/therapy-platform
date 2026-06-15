@@ -13,8 +13,36 @@ export default async function ToolsPage() {
   const { data: profile } = user ? await supabase
     .from('profiles').select('role').eq('id', user.id).single() : { data: null }
 
-  const publicTools = (tools || []).filter(t => t.is_public)
-  const memberTools = (tools || []).filter(t => !t.is_public)
+  // Get therapist-enabled tools for this client
+  let therapistEnabledSlugs: string[] = []
+  if (user && profile?.role === 'client') {
+    const { data: enabled } = await supabase
+      .from('client_tool_access')
+      .select('tool_slug')
+      .eq('client_id', user.id)
+      .eq('is_enabled', true)
+    therapistEnabledSlugs = (enabled || []).map((e: any) => e.tool_slug)
+  }
+
+  // Get platform-level tools_enabled setting
+  const { data: setting } = await supabase
+    .from('platform_settings')
+    .select('value')
+    .eq('key', 'tools_enabled')
+    .single()
+  const toolsEnabledMap: Record<string, boolean> = setting?.value || {}
+
+  // Filter out admin-disabled tools
+  const allTools = (tools || []).filter((t: any) => toolsEnabledMap[t.slug] !== false)
+
+  // Split by access level
+  const publicTools = allTools.filter((t: any) => t.access_level === 'public' || t.is_public)
+  const memberTools = allTools.filter((t: any) =>
+    (t.access_level === 'account' || (!t.is_public && t.access_level !== 'therapist_enabled'))
+  )
+  const therapistTools = allTools.filter((t: any) =>
+    t.access_level === 'therapist_enabled' && therapistEnabledSlugs.includes(t.slug)
+  )
 
   const categoryLabels: Record<string, string> = {
     personality: '🧠 Personality & self-discovery',
@@ -46,7 +74,7 @@ export default async function ToolsPage() {
               <Link href="/login" className="px-4 py-2 text-gray-600 hover:text-teal-700 transition text-sm">Log in</Link>
               <Link href="/pay-forward" className="text-sm text-gray-600 hover:text-teal-600 transition">
                 Pay Forward
-                </Link>
+              </Link>
               <Link href="/signup" className="px-4 py-2 bg-teal-600 text-white rounded-lg text-sm hover:bg-teal-700 transition">
                 Sign up free
               </Link>
@@ -81,12 +109,36 @@ export default async function ToolsPage() {
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {items.map((tool: any) => (
-                  <ToolCard key={tool.id} tool={tool} isLoggedIn={!!user} />
+                  <ToolCard key={tool.id} tool={tool} isLoggedIn={!!user} canAccess={true} />
                 ))}
               </div>
             </div>
           ))}
         </div>
+
+        {/* Therapist-enabled tools — only shown to logged-in clients with enabled tools */}
+        {therapistTools.length > 0 && (
+          <div className="mb-12">
+            <div className="flex items-center gap-3 mb-6">
+              <h2 className="text-xl font-bold text-gray-800">Recommended by your therapist</h2>
+              <span className="bg-teal-100 text-teal-700 text-xs px-3 py-1 rounded-full font-medium">
+                Personalised
+              </span>
+            </div>
+            {Object.entries(grouped(therapistTools)).map(([cat, items]: any) => (
+              <div key={cat} className="mb-8">
+                <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">
+                  {categoryLabels[cat]}
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {items.map((tool: any) => (
+                    <ToolCard key={tool.id} tool={tool} isLoggedIn={!!user} canAccess={true} badge="Therapist pick" />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Member tools */}
         <div>
@@ -117,7 +169,7 @@ export default async function ToolsPage() {
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {items.map((tool: any) => (
-                  <ToolCard key={tool.id} tool={tool} isLoggedIn={!!user} />
+                  <ToolCard key={tool.id} tool={tool} isLoggedIn={!!user} canAccess={!!user} />
                 ))}
               </div>
             </div>
@@ -128,7 +180,17 @@ export default async function ToolsPage() {
   )
 }
 
-function ToolCard({ tool, isLoggedIn }: { tool: any, isLoggedIn: boolean }) {
+function ToolCard({
+  tool,
+  isLoggedIn,
+  canAccess,
+  badge,
+}: {
+  tool: any
+  isLoggedIn: boolean
+  canAccess: boolean
+  badge?: string
+}) {
   const categoryColors: Record<string, string> = {
     clinical: 'bg-blue-50 text-blue-700',
     personality: 'bg-purple-50 text-purple-700',
@@ -137,15 +199,15 @@ function ToolCard({ tool, isLoggedIn }: { tool: any, isLoggedIn: boolean }) {
     iq: 'bg-indigo-50 text-indigo-700',
   }
 
-  const canAccess = tool.is_public || isLoggedIn
-
   return (
     <div className={`bg-white rounded-xl p-5 shadow-sm border border-transparent hover:border-teal-200 transition ${!canAccess ? 'opacity-75' : ''}`}>
       <div className="flex justify-between items-start mb-3">
         <span className={`text-xs px-2 py-1 rounded-full font-medium ${categoryColors[tool.category]}`}>
           {tool.category}
         </span>
-        {tool.is_public ? (
+        {badge ? (
+          <span className="text-xs text-teal-600 font-medium">{badge}</span>
+        ) : tool.access_level === 'public' || tool.is_public ? (
           <span className="text-xs text-green-600 font-medium">Free</span>
         ) : (
           <span className="text-xs text-gray-400">Members</span>

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import NavBar from '@/components/NavBar'
 import { formatDateInTimezone, formatTimeInTimezone } from '@/lib/timezone'
+import { createClient } from '@/lib/supabase/client'
 
 const STATUS_STYLES: Record<string, string> = {
   pending: 'bg-amber-100 text-amber-700',
@@ -18,6 +19,8 @@ export default function TherapistClientView({
   notes,
   bundles,
   therapistId,
+  therapistGatedTools = [],
+  enabledToolSlugs = [],
 }: {
   client: any
   intake: any
@@ -25,14 +28,55 @@ export default function TherapistClientView({
   notes: any[]
   bundles: any[]
   therapistId: string
+  therapistGatedTools?: any[]
+  enabledToolSlugs?: string[]
 }) {
-  const [activeTab, setActiveTab] = useState<'overview' | 'sessions' | 'notes' | 'intake'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'sessions' | 'notes' | 'intake' | 'tools'>('overview')
+  const [enabledTools, setEnabledTools] = useState<string[]>(enabledToolSlugs)
+  const [savingTool, setSavingTool] = useState<string | null>(null)
 
   const completedSessions = sessions.filter(s => s.status === 'completed').length
   const upcomingSessions = sessions.filter(s =>
     ['pending', 'confirmed'].includes(s.status) && new Date(s.scheduled_at) > new Date()
   ).length
   const privateNotes = notes.filter(n => n.type === 'therapist_to_client' && !n.is_thread_message)
+
+  const toggleTool = async (slug: string) => {
+    setSavingTool(slug)
+    const supabase = createClient()
+    const isEnabled = enabledTools.includes(slug)
+
+    if (isEnabled) {
+      await supabase
+        .from('client_tool_access')
+        .update({ is_enabled: false })
+        .eq('client_id', client.id)
+        .eq('tool_slug', slug)
+      setEnabledTools(e => e.filter(s => s !== slug))
+    } else {
+      await supabase
+        .from('client_tool_access')
+        .upsert({
+          client_id: client.id,
+          therapist_id: therapistId,
+          tool_slug: slug,
+          is_enabled: true,
+          enabled_at: new Date().toISOString(),
+        }, { onConflict: 'client_id,tool_slug' })
+      setEnabledTools(e => [...e, slug])
+    }
+    setSavingTool(null)
+  }
+
+  const categoryLabels: Record<string, string> = {
+    clinical: '🏥 Clinical assessments',
+    personality: '🧠 Personality',
+    wellbeing: '💚 Wellbeing',
+    exercise: '✨ Exercises',
+    iq: '💡 Cognitive',
+  }
+
+  const toolCategories = [...new Set(therapistGatedTools.map(t => t.category))]
 
   return (
     <main className="min-h-screen bg-gray-50">
@@ -92,14 +136,16 @@ export default function TherapistClientView({
         )}
 
         {/* Tabs */}
-        <div className="flex rounded-xl overflow-hidden border border-gray-200 mb-6">
+        <div className="flex rounded-xl overflow-hidden border border-gray-200 mb-6 flex-wrap">
           {[
             { key: 'overview', label: 'Overview' },
             { key: 'sessions', label: `Sessions (${sessions.length})` },
             { key: 'notes', label: `My notes (${privateNotes.length})` },
             { key: 'intake', label: 'Intake form' },
+            { key: 'tools', label: `Tools (${enabledTools.length})` },
           ].map(tab => (
             <button key={tab.key}
+              type="button"
               onClick={() => setActiveTab(tab.key as any)}
               className={`flex-1 py-2.5 text-sm font-medium transition ${
                 activeTab === tab.key
@@ -248,6 +294,64 @@ export default function TherapistClientView({
               <div className="text-center py-12 text-gray-400">
                 Client hasn't completed their intake form yet
               </div>
+            )}
+          </div>
+        )}
+
+        {/* Tools tab */}
+        {activeTab === 'tools' && (
+          <div className="space-y-4">
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-700">
+              <p className="font-medium mb-1">Therapist-enabled tools</p>
+              <p className="text-xs text-blue-600">
+                Toggle tools on to make them visible to {client.full_name?.split(' ')[0] || 'this client'}
+                in their tools page. Only tools marked as "therapist-enabled" by the admin appear here.
+              </p>
+            </div>
+
+            {therapistGatedTools.length === 0 ? (
+              <div className="bg-white rounded-xl p-8 shadow-sm text-center text-gray-400">
+                No therapist-gated tools configured on this platform yet.
+              </div>
+            ) : (
+              toolCategories.map(cat => (
+                <div key={cat} className="bg-white rounded-xl shadow-sm overflow-hidden">
+                  <div className="px-5 py-3 bg-gray-50 border-b border-gray-100">
+                    <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
+                      {categoryLabels[cat] || cat}
+                    </p>
+                  </div>
+                  <div className="divide-y divide-gray-50">
+                    {therapistGatedTools.filter(t => t.category === cat).map(tool => {
+                      const isEnabled = enabledTools.includes(tool.slug)
+                      return (
+                        <div key={tool.slug} className="flex items-center justify-between px-5 py-4">
+                          <div className="flex-1 min-w-0 mr-4">
+                            <p className="text-sm font-medium text-gray-700">{tool.name}</p>
+                            <p className="text-xs text-gray-400 mt-0.5 truncate">{tool.description}</p>
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span className={`text-xs font-medium ${isEnabled ? 'text-teal-600' : 'text-gray-400'}`}>
+                              {isEnabled ? 'Enabled' : 'Off'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleTool(tool.slug)}
+                              disabled={savingTool === tool.slug}
+                              className={`w-11 h-6 rounded-full transition-colors relative disabled:opacity-50 ${
+                                isEnabled ? 'bg-teal-500' : 'bg-gray-300'
+                              }`}>
+                              <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                                isEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                              }`} />
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))
             )}
           </div>
         )}

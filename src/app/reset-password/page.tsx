@@ -13,19 +13,25 @@ export default function ResetPasswordPage() {
   const [done, setDone] = useState(false)
   const [ready, setReady] = useState(false)
 
-  useEffect(() => {
-    // Supabase puts the token in the URL hash — we need to let it process
-    const supabase = createClient()
-    supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setReady(true)
-      }
-    })
-    // Also check if already in a session from the magic link
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) setReady(true)
-    })
-  }, [])
+useEffect(() => {
+  const params = new URLSearchParams(window.location.search)
+  const error = params.get('error')
+  if (error) {
+    setError('Your reset link has expired. Please request a new one.')
+    return
+  }
+  const supabase = createClient()
+  supabase.auth.getSession().then(({ data }) => {
+    if (data.session) setReady(true)
+  })
+  const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    if (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') {
+      setReady(true)
+    }
+  })
+  return () => subscription.unsubscribe()
+}, [])
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -52,22 +58,25 @@ export default function ResetPasswordPage() {
     )
   }
 
-  if (!ready) {
-    return (
-      <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-sm text-center">
-          <div className="text-3xl mb-4">⏳</div>
-          <p className="text-gray-600">Verifying your reset link...</p>
-          <p className="text-xs text-gray-400 mt-2">
-            If nothing happens,{' '}
-            <Link href="/forgot-password" className="text-teal-600 hover:underline">
-              request a new link
-            </Link>
-          </p>
-        </div>
-      </main>
-    )
-  }
+if (!ready) {
+  return (
+    <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+      <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-sm text-center">
+        <div className="text-3xl mb-4">⏳</div>
+        <p className="text-gray-600">Verifying your reset link...</p>
+        {error && (
+          <p className="text-red-500 text-sm mt-3">{error}</p>
+        )}
+        <p className="text-xs text-gray-400 mt-2">
+          If nothing happens,{' '}
+          <Link href="/forgot-password" className="text-teal-600 hover:underline">
+            request a new link
+          </Link>
+        </p>
+      </div>
+    </main>
+  )
+}
 
   return (
     <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">

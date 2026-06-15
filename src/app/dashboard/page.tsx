@@ -69,14 +69,14 @@ const { data: totalSessionsData } = await supabase
   .select('id')
   .eq('client_id', user.id)
 
-// return (
-//   <ClientDashboard
-//     profile={profile}
-//     upcomingSessions={upcomingSessionsData?.length || 0}
-//     totalSessions={totalSessionsData?.length || 0}
-//     nextSession={upcomingSessionsData?.[0] || null}
-//   />
-// )
+return (
+  <ClientDashboard
+    profile={profile}
+    upcomingSessions={upcomingSessionsData?.length || 0}
+    totalSessions={totalSessionsData?.length || 0}
+    nextSession={upcomingSessionsData?.[0] || null}
+  />
+)
 }
 
 
