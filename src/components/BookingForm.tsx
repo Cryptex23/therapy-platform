@@ -18,6 +18,8 @@ function generateSlotsForDate(
 ): Date[] {
   const slots: Date[] = []
   const now = new Date()
+  // Require at least 15 minutes notice
+  const cutoff = new Date(now.getTime() + 15 * 60 * 1000)
 
   const bookedTimes = new Set(
     existingSessions.map(s => new Date(s.scheduled_at).toISOString())
@@ -41,7 +43,8 @@ function generateSlotsForDate(
       const tzSlot = new Date(new Date(timeStr).toLocaleString('en-US', { timeZone: therapistTimezone }))
       const offset = new Date(timeStr).getTime() - tzSlot.getTime()
       const utcTime = new Date(new Date(timeStr).getTime() + offset)
-      if (utcTime > now && !bookedTimes.has(utcTime.toISOString())) {
+      // Use cutoff instead of now — requires 15 min notice
+      if (utcTime > cutoff && !bookedTimes.has(utcTime.toISOString())) {
         slots.push(utcTime)
       }
     }
@@ -58,7 +61,8 @@ function getAvailableDays(availability: any[], therapistTimezone: string): Set<s
   }
   const availableDows = new Set(availability.map(a => a.day_of_week))
 
-  for (let d = 1; d <= 730; d++) {
+  // Start from d = 0 to include today
+  for (let d = 0; d <= 730; d++) {
     const date = new Date(now)
     date.setDate(now.getDate() + d)
     const dowStr = date.toLocaleDateString('en-US', { timeZone: therapistTimezone, weekday: 'long' })
@@ -97,9 +101,8 @@ export default function BookingForm({
   const clientTzAbbr = getTimezoneAbbr(clientTimezone)
   const therapistTzAbbr = getTimezoneAbbr(therapistTimezone)
 
-  const tomorrow = new Date()
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  const minDate = tomorrow.toLocaleDateString('en-CA')
+  const now = new Date()
+  const minDate = now.toLocaleDateString('en-CA') // today
   const maxDate = new Date(Date.now() + 730 * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA')
 
   useEffect(() => {
@@ -110,14 +113,12 @@ export default function BookingForm({
     setSelectedSlot(null)
   }, [selectedDate])
 
-  
   const handleBook = async () => {
     if (!selectedSlot) return
     setBooking(true)
     setError('')
     const supabase = createClient()
 
-    // Insert session
     const { data: newSession, error: sessionError } = await supabase
       .from('sessions')
       .insert({
@@ -136,91 +137,95 @@ export default function BookingForm({
       .select()
       .single()
 
-        // Auto-create video room for online sessions
-        if (sessionType === 'online') {
-          try {
-            await fetch('/api/whereby/create-room', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                sessionId: newSession.id,
-                scheduledAt: selectedSlot.toISOString(),
-                durationMinutes: 50,
-              }),
-            })
-          } catch (err) {
-            // Video room creation failed — session still confirmed, therapist can create manually
-            console.error('Video room creation failed:', err)
-          }
+    if (sessionError || !newSession) {
+      setError('Failed to book. Please try again.')
+      setBooking(false)
+      return
+    }
 
-          // Send confirmation email
-          try {
-            await fetch('/api/reminders/confirm', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ sessionId: newSession.id }),
-            })
-          } catch (err) {
-            console.error('Confirmation email failed:', err)
-          }
-        }
-
-        setBookedSessionId(newSession.id)
-        setBooked(true)
-        setBooking(false)
+    if (sessionType === 'online') {
+      try {
+        await fetch('/api/video/create-session-room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: newSession.id,
+            scheduledAt: selectedSlot.toISOString(),
+            durationMinutes: 50,
+          }),
+        })
+      } catch (err) {
+        console.error('Video room creation failed:', err)
       }
 
-      if (booked) {
-        return (
-          <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-            <div className="bg-white rounded-2xl p-10 max-w-md w-full text-center shadow-sm">
-              <div className="text-5xl mb-4">✓</div>
-              <h2 className="text-2xl font-bold text-gray-800 mb-2">
-                {sessionType === 'online' ? 'Session confirmed!' : 'Session requested!'}
-              </h2>
-              {sessionType === 'online' ? (
-                <>
-                  <p className="text-gray-500 mb-2">
-                    Your online session has been automatically confirmed.
-                  </p>
-                  <p className="text-sm text-gray-400 mb-2">
-                    {selectedSlot && formatDateInTimezone(selectedSlot, clientTimezone)} at{' '}
-                    {selectedSlot && formatTimeInTimezone(selectedSlot, clientTimezone)} ({clientTzAbbr})
-                  </p>
-                  <div className="bg-teal-50 border border-teal-200 rounded-xl p-4 mb-6 text-sm">
-                    <p className="text-teal-700 font-medium mb-1">🎥 Video room is ready</p>
-                    <p className="text-teal-600 text-xs">
-                      A calendar invite has been sent to your email.
-                      You can join the session from My Sessions closer to the time.
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className="text-gray-500 mb-2">
-                    Your in-person session request has been sent to the therapist.
-                  </p>
-                  <p className="text-sm text-gray-400 mb-6">
-                    {selectedSlot && formatDateInTimezone(selectedSlot, clientTimezone)} at{' '}
-                    {selectedSlot && formatTimeInTimezone(selectedSlot, clientTimezone)} ({clientTzAbbr})
-                    · Awaiting confirmation
-                  </p>
-                </>
-              )}
-              <div className="flex gap-3">
-                <button onClick={() => router.push('/client/sessions')}
-                  className="flex-1 bg-teal-600 text-white py-2.5 rounded-lg font-medium hover:bg-teal-700 transition">
-                  View my sessions
-                </button>
-                <button onClick={() => router.push('/therapists')}
-                  className="flex-1 border border-gray-200 py-2.5 rounded-lg font-medium hover:bg-gray-50 transition text-gray-600">
-                  Browse more
-                </button>
+      try {
+        await fetch('/api/reminders/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: newSession.id }),
+        })
+      } catch (err) {
+        console.error('Confirmation email failed:', err)
+      }
+    }
+
+    setBookedSessionId(newSession.id)
+    setBooked(true)
+    setBooking(false)
+  }
+
+  // Booked success screen — at component level, outside handleBook
+  if (booked) {
+    return (
+      <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+        <div className="bg-white rounded-2xl p-10 max-w-md w-full text-center shadow-sm">
+          <div className="text-5xl mb-4">✓</div>
+          <h2 className="text-2xl font-bold text-gray-800 mb-2">
+            {sessionType === 'online' ? 'Session confirmed!' : 'Session requested!'}
+          </h2>
+          {sessionType === 'online' ? (
+            <>
+              <p className="text-gray-500 mb-2">
+                Your online session has been automatically confirmed.
+              </p>
+              <p className="text-sm text-gray-400 mb-2">
+                {selectedSlot && formatDateInTimezone(selectedSlot, clientTimezone)} at{' '}
+                {selectedSlot && formatTimeInTimezone(selectedSlot, clientTimezone)} ({clientTzAbbr})
+              </p>
+              <div className="bg-teal-50 border border-teal-200 rounded-xl p-4 mb-6 text-sm">
+                <p className="text-teal-700 font-medium mb-1">🎥 Video room is ready</p>
+                <p className="text-teal-600 text-xs">
+                  A calendar invite has been sent to your email.
+                  You can join the session from My Sessions closer to the time.
+                </p>
               </div>
-            </div>
-          </main>
-        )
-      }
+            </>
+          ) : (
+            <>
+              <p className="text-gray-500 mb-2">
+                Your in-person session request has been sent to the therapist.
+              </p>
+              <p className="text-sm text-gray-400 mb-6">
+                {selectedSlot && formatDateInTimezone(selectedSlot, clientTimezone)} at{' '}
+                {selectedSlot && formatTimeInTimezone(selectedSlot, clientTimezone)} ({clientTzAbbr})
+                · Awaiting confirmation
+              </p>
+            </>
+          )}
+          <div className="flex gap-3">
+            <button onClick={() => router.push('/client/sessions')}
+              className="flex-1 bg-teal-600 text-white py-2.5 rounded-lg font-medium hover:bg-teal-700 transition">
+              View my sessions
+            </button>
+            <button onClick={() => router.push('/therapists')}
+              className="flex-1 border border-gray-200 py-2.5 rounded-lg font-medium hover:bg-gray-50 transition text-gray-600">
+              Browse more
+            </button>
+          </div>
+        </div>
+      </main>
+    )
+  }
 
   return (
     <main className="min-h-screen bg-gray-50">
@@ -239,7 +244,9 @@ export default function BookingForm({
                 className="w-14 h-14 rounded-full object-cover border border-gray-200" />
             ) : (
               <div className="w-14 h-14 rounded-full bg-teal-100 flex items-center justify-center">
-                <span className="text-xl text-teal-600">{therapist.profiles?.full_name?.[0] || '?'}</span>
+                <span className="text-xl text-teal-600">
+                  {therapist.profiles?.full_name?.[0] || '?'}
+                </span>
               </div>
             )}
             <div>
@@ -257,7 +264,8 @@ export default function BookingForm({
         <div className="bg-white rounded-xl p-4 shadow-sm mb-6">
           <div className="flex items-center justify-between">
             <p className="text-sm text-gray-700">
-              Times shown in: <span className="font-semibold text-teal-600">{clientTzAbbr}</span>
+              Times shown in:{' '}
+              <span className="font-semibold text-teal-600">{clientTzAbbr}</span>
             </p>
             <button onClick={() => setShowTzPicker(!showTzPicker)}
               className="text-xs text-teal-600 border border-teal-200 px-3 py-1 rounded-lg hover:bg-teal-50 transition">
@@ -284,7 +292,9 @@ export default function BookingForm({
 
             {/* Session type */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Session type</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Session type
+              </label>
               <div className="flex gap-3">
                 <button type="button" onClick={() => setSessionType('online')}
                   className={`flex-1 py-2.5 rounded-lg text-sm font-medium border transition ${
@@ -302,7 +312,9 @@ export default function BookingForm({
                   }`}>
                   🏢 In person
                   {therapist.location_city && (
-                    <span className="block text-xs font-normal opacity-75">{therapist.location_city}</span>
+                    <span className="block text-xs font-normal opacity-75">
+                      {therapist.location_city}
+                    </span>
                   )}
                 </button>
               </div>
@@ -310,7 +322,12 @@ export default function BookingForm({
 
             {/* Date picker */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Select a date</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Select a date{' '}
+                <span className="text-gray-400 font-normal text-xs">
+                  — same-day bookings available
+                </span>
+              </label>
               <input
                 type="date"
                 min={minDate}
@@ -327,7 +344,7 @@ export default function BookingForm({
               )}
               {selectedDate && availableDays.has(selectedDate) && slotsForDate.length === 0 && (
                 <p className="text-amber-600 text-xs mt-2">
-                  All slots on this day are booked. Please try another date.
+                  All slots on this day are booked or have passed. Please try another date.
                 </p>
               )}
             </div>
@@ -336,7 +353,8 @@ export default function BookingForm({
             {selectedDate && availableDays.has(selectedDate) && slotsForDate.length > 0 && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Select a time <span className="text-gray-400 font-normal text-xs">({clientTzAbbr})</span>
+                  Select a time{' '}
+                  <span className="text-gray-400 font-normal text-xs">({clientTzAbbr})</span>
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {slotsForDate.map(slot => (
@@ -354,10 +372,12 @@ export default function BookingForm({
               </div>
             )}
 
-            {/* Confirm */}
+            {/* Confirm section */}
             {selectedSlot && (
               <div className="border-t border-gray-100 pt-6">
                 <h3 className="font-semibold text-gray-700 mb-4">Confirm booking</h3>
+
+                {/* Booking summary */}
                 <div className="bg-teal-50 rounded-lg p-4 mb-4 text-sm">
                   <p className="font-semibold text-teal-800">
                     {formatDateInTimezone(selectedSlot, clientTimezone)}
@@ -378,13 +398,12 @@ export default function BookingForm({
                   </p>
                 </div>
 
-
                 {/* Payment method */}
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     How will you pay?
                   </label>
-                  <div className="flex gap-3">
+                  <div className="flex gap-3 mb-2">
                     <button type="button" onClick={() => setPaymentMethod('platform')}
                       className={`flex-1 py-2.5 rounded-lg text-sm font-medium border transition ${
                         paymentMethod === 'platform'
@@ -402,46 +421,49 @@ export default function BookingForm({
                       🤝 Pay therapist directly
                     </button>
                   </div>
-                      {paymentMethod === 'direct' && (
-                        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-4 text-sm text-amber-700">
-                          <p className="font-medium mb-1">💰 Direct payment selected</p>
-                          <p className="text-xs">
-                            Your therapist will confirm your booking once payment is received.
-                            Contact them to arrange payment details.
-                          </p>
-                        </div>
-                      )}
+                  {paymentMethod === 'direct' && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-700">
+                      Your therapist will confirm your booking once payment is received.
+                      Contact them to arrange payment details.
+                    </div>
+                  )}
                 </div>
 
-
-
+                {/* Notes */}
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Notes for therapist <span className="text-gray-400 font-normal">(optional)</span>
+                    Notes for therapist{' '}
+                    <span className="text-gray-400 font-normal">(optional)</span>
                   </label>
-                  <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3}
+                  <textarea
+                    value={notes}
+                    onChange={e => setNotes(e.target.value)}
+                    rows={3}
                     placeholder="Anything you'd like your therapist to know before the session..."
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
                 </div>
-
-                {error && <p className="text-red-500 text-sm mb-3">{error}</p>}
 
                 {/* Cancellation policy */}
                 <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4 text-xs text-gray-600">
                   <p className="font-medium text-gray-700 mb-2">Cancellation policy</p>
                   <div className="space-y-1">
-                    <p>🟢 Cancel <strong>7+ days</strong> before session → <strong>100% refund</strong></p>
-                    <p>🟡 Cancel <strong>3–7 days</strong> before session → <strong>50% refund</strong></p>
-                    <p>🔴 Cancel within <strong>24 hours</strong> of session → <strong>no refund</strong></p>
+                    <p>🟢 Cancel <strong>7+ days</strong> before → <strong>100% refund</strong></p>
+                    <p>🟡 Cancel <strong>3–7 days</strong> before → <strong>50% refund</strong></p>
+                    <p>🔴 Cancel within <strong>24 hours</strong> → <strong>no refund</strong></p>
                   </div>
                 </div>
 
+                {error && <p className="text-red-500 text-sm mb-3">{error}</p>}
+
                 <button onClick={handleBook} disabled={booking}
                   className="w-full bg-teal-600 text-white py-3 rounded-lg font-medium hover:bg-teal-700 transition disabled:opacity-50">
-                  {booking ? 'Booking...' : 'Request session'}
+                  {booking ? 'Booking...' : 'Confirm booking'}
                 </button>
                 <p className="text-xs text-gray-400 text-center mt-2">
-                  The therapist will confirm shortly
+                  {sessionType === 'online' && paymentMethod === 'platform'
+                    ? 'Online sessions are confirmed immediately'
+                    : 'The therapist will confirm shortly'}
                 </p>
               </div>
             )}

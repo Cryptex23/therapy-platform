@@ -21,6 +21,8 @@ export default function TherapistClientView({
   therapistId,
   therapistGatedTools = [],
   enabledToolSlugs = [],
+  therapistRate,    // ← add new props HERE, in this list
+  existingRate,
 }: {
   client: any
   intake: any
@@ -30,10 +32,18 @@ export default function TherapistClientView({
   therapistId: string
   therapistGatedTools?: any[]
   enabledToolSlugs?: string[]
+  therapistRate?: number   // ← add types HERE too
+  existingRate?: any
 }) {
-  const [activeTab, setActiveTab] = useState<'overview' | 'sessions' | 'notes' | 'intake' | 'tools'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'sessions' | 'notes' | 'intake' | 'tools' | 'rates'>('overview')
   const [enabledTools, setEnabledTools] = useState<string[]>(enabledToolSlugs)
   const [savingTool, setSavingTool] = useState<string | null>(null)
+  const [rateType, setRateType] = useState<'fixed' | 'percentage_discount'>('percentage_discount')
+  const [fixedRate, setFixedRate] = useState('')
+  const [discountPct, setDiscountPct] = useState('')
+  const [rateReason, setRateReason] = useState('')
+  const [savingRate, setSavingRate] = useState(false)
+  const [rateSaved, setRateSaved] = useState(false)
 
   const completedSessions = sessions.filter(s => s.status === 'completed').length
   const upcomingSessions = sessions.filter(s =>
@@ -67,6 +77,35 @@ export default function TherapistClientView({
     }
     setSavingTool(null)
   }
+
+    const handleSaveRate = async () => {
+      setSavingRate(true)
+      const supabase = createClient()
+      await supabase.from('therapist_client_rates').upsert({
+        therapist_id: therapistId,
+        client_id: client.id,
+        rate_type: rateType,
+        fixed_rate: rateType === 'fixed' ? parseFloat(fixedRate) : null,
+        discount_percentage: rateType === 'percentage_discount' ? parseFloat(discountPct) : null,
+        reason: rateReason || null,
+        is_active: true,
+      }, { onConflict: 'therapist_id,client_id' })
+      setRateSaved(true)
+      setSavingRate(false)
+      setTimeout(() => setRateSaved(false), 3000)
+    }
+
+  const handleRemoveRate = async () => {
+    if (!confirm('Remove custom rate? Client returns to your standard rate.')) return
+    const supabase = createClient()
+    await supabase.from('therapist_client_rates')
+      .update({ is_active: false })
+      .eq('therapist_id', therapistId)
+      .eq('client_id', client.id)
+    setFixedRate('')
+    setDiscountPct('')
+  }
+
 
   const categoryLabels: Record<string, string> = {
     clinical: '🏥 Clinical assessments',
@@ -143,6 +182,7 @@ export default function TherapistClientView({
             { key: 'notes', label: `My notes (${privateNotes.length})` },
             { key: 'intake', label: 'Intake form' },
             { key: 'tools', label: `Tools (${enabledTools.length})` },
+            { key: 'rates', label: 'Custom rate' },
           ].map(tab => (
             <button key={tab.key}
               type="button"
@@ -355,6 +395,106 @@ export default function TherapistClientView({
             )}
           </div>
         )}
+
+        {activeTab === 'rates' && (
+          <div className="bg-white rounded-xl p-6 shadow-sm">
+            <h3 className="font-semibold text-gray-800 mb-2">
+              Custom rate for {client.full_name?.split(' ')[0]}
+            </h3>
+            <p className="text-sm text-gray-500 mb-5">
+              Your standard rate is <strong>£{therapistRate || '—'}/session</strong>.
+              Set a discount or fixed rate for this client only.
+            </p>
+
+            <div className="grid grid-cols-2 gap-3 mb-5">
+              {[
+                { value: 'percentage_discount', label: '% Discount', desc: 'Reduce your rate by a percentage' },
+                { value: 'fixed', label: 'Fixed rate', desc: 'Set a specific price' },
+              ].map(opt => (
+                <button key={opt.value} onClick={() => setRateType(opt.value as any)}
+                  className={`p-4 rounded-xl border text-left transition ${
+                    rateType === opt.value ? 'bg-teal-50 border-teal-300' : 'border-gray-200 hover:border-gray-300'
+                  }`}>
+                  <p className="font-medium text-gray-700 text-sm">{opt.label}</p>
+                  <p className="text-xs text-gray-400 mt-1">{opt.desc}</p>
+                </button>
+              ))}
+            </div>
+
+            {rateType === 'percentage_discount' && (
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">Discount %</label>
+                <div className="flex gap-2 flex-wrap mb-2">
+                  {[10, 20, 25, 30, 50].map(pct => (
+                    <button key={pct} onClick={() => setDiscountPct(pct.toString())}
+                      className={`text-sm px-4 py-2 rounded-lg border transition ${
+                        discountPct === pct.toString()
+                          ? 'bg-teal-600 text-white border-teal-600'
+                          : 'border-gray-200 text-gray-600 hover:border-teal-400'
+                      }`}>
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+                <input type="number" value={discountPct}
+                  onChange={e => setDiscountPct(e.target.value)}
+                  placeholder="Or type a custom %"
+                  min="0" max="100"
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+                {discountPct && therapistRate && (
+                  <p className="text-sm text-teal-600 mt-2">
+                    → Client pays £{(therapistRate * (1 - parseFloat(discountPct) / 100)).toFixed(0)}/session
+                  </p>
+                )}
+              </div>
+            )}
+
+            {rateType === 'fixed' && (
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">Fixed rate (£)</label>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-500 font-medium">£</span>
+                  <input type="number" value={fixedRate}
+                    onChange={e => setFixedRate(e.target.value)}
+                    placeholder="e.g. 50" min="0"
+                    className="w-40 border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+                  <span className="text-gray-500 text-sm">per session</span>
+                </div>
+                {fixedRate && therapistRate && parseFloat(fixedRate) < therapistRate && (
+                  <p className="text-sm text-teal-600 mt-2">
+                    {Math.round((1 - parseFloat(fixedRate) / therapistRate) * 100)}% below your standard rate
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="mb-5">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Reason (private, for your records)
+              </label>
+              <input value={rateReason} onChange={e => setRateReason(e.target.value)}
+                placeholder="e.g. sliding scale, long-term client discount..."
+                className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+            </div>
+
+            <div className="flex gap-3">
+              <button onClick={handleSaveRate}
+                disabled={savingRate || (rateType === 'fixed' ? !fixedRate : !discountPct)}
+                className="flex-1 bg-teal-600 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-teal-700 transition disabled:opacity-50">
+                {savingRate ? 'Saving...' : rateSaved ? '✓ Rate saved!' : 'Save custom rate'}
+              </button>
+              {existingRate?.is_active && (
+                <button onClick={handleRemoveRate}
+                  className="border border-red-200 text-red-600 px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-red-50 transition">
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+
+
       </div>
     </main>
   )
